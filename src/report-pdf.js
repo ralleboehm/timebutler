@@ -122,7 +122,7 @@ export function renderReportPdf(r, { companyName, preparedBy }) {
   const total = doc.pages.length;
   doc.pages.forEach((ops, i) => {
     doc.ops = ops;
-    doc.text(M, M - 8, `Erstellt automatisch durch ${preparedBy}`, { size: 7, gray: 0.45 });
+    doc.text(M, M - 8, `Automatisch erstellt aus Timebutler für ${preparedBy}`, { size: 7, gray: 0.45 });
     doc.text(M, M - 8, `Seite ${i + 1} von ${total}`, { size: 7, gray: 0.45, align: 'right', width: W });
   });
 

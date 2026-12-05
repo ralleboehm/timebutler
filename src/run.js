@@ -102,7 +102,7 @@ async function main() {
   const slug = cfg.companyName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const files = [];
   const pdfName = `${slug}-Urlaubsbericht-${isoDay(stichtag)}.pdf`;
-  files.push({ filename: pdfName, contentType: 'application/pdf', content: renderReportPdf(report, { companyName: cfg.companyName, preparedBy: 'Vonnebrink IT Operations' }) });
+  files.push({ filename: pdfName, contentType: 'application/pdf', content: renderReportPdf(report, { companyName: cfg.companyName, preparedBy: cfg.companyName }) });
   const tables = reportCsvTables(report);
   for (const [k, t] of Object.entries(tables)) {
     files.push({ filename: `${slug}-${k}-${isoDay(stichtag)}.csv`, contentType: 'text/csv', content: toCsv(t.header, t.rows) });
@@ -133,8 +133,7 @@ async function main() {
     'Diese E-Mail wurde automatisch erstellt.',
     '',
     'Mit freundlichen Grüßen',
-    'Vonnebrink IT Operations',
-    'im Auftrag von ' + cfg.companyName,
+    cfg.companyName,
   ].join('\n');
   await sendMail(cfg.smtp, {
     from: cfg.mail.from, to, cc: args.to ? [] : cfg.mail.cc, bcc: args.to ? [] : cfg.mail.bcc,

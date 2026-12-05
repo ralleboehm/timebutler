@@ -1,6 +1,6 @@
 # Timebutler-Monatsbericht
 
-Erstellt jeden Monat zum Stichtag (20.) automatisch einen Urlaubsbericht aus Timebutler und schickt ihn per Mail an die Steuerberatung. Ohne externe Pakete, nur Node.js.
+Erstellt jeden Monat zum Stichtag (20.) automatisch einen Urlaubsbericht aus Timebutler und schickt ihn vom Postfach von Mio Film (IONOS) an die Steuerberatung. Ohne externe Pakete, nur Node.js.
 
 **Inhalt des Berichts (PDF + CSV-Anlagen)**
 
@@ -12,7 +12,7 @@ Krankmeldungen werden nie exportiert, versendet oder archiviert.
 
 ## So funktioniert es
 
-Die Timebutler-API liefert keine Zeitstempel für Eingabe und Genehmigung. Das Tool meldet sich deshalb mit einem eigenen Export-Konto an der Timebutler-Weboberfläche an und lädt dieselben CSV-Exporte, die man unter *Berichte → Downloadcenter* herunterladen kann:
+Die Timebutler-API liefert keine Zeitstempel für Eingabe und Genehmigung. Das Tool meldet sich deshalb mit dem Admin-Konto von Vonnebrink an der Timebutler-Weboberfläche an und lädt dieselben CSV-Exporte, die man unter *Berichte → Downloadcenter* herunterladen kann:
 
 | Export | Einstellung |
 |---|---|
@@ -27,9 +27,15 @@ Jeder Lauf legt unter `archive/JJJJ-MM/` ab: die Rohdaten aus Timebutler, das PD
 
 ## Einrichtung auf dem VPS (Ubuntu)
 
-### 1. Export-Konto in Timebutler anlegen
+### 1. Timebutler-Konto für den Export
 
-In Timebutler unter *Mitarbeitende → Neue hinzufügen* ein Konto anlegen, z. B. `timebutler-export@vonnebrink.com`, Nutzertyp **Administrator:in**. Keine Zwei-Faktor-Anmeldung, nur E-Mail und Passwort. Den Namen des Kontos in `EXCLUDE_FROM_ACCOUNTS` eintragen, damit es nicht in den Urlaubskonten erscheint.
+Das Tool meldet sich mit dem Admin-Konto `rbohm@vonnebrink.com` an. Voraussetzungen:
+
+- Das Konto hat ein Passwort (Login mit E-Mail + Passwort, nicht nur über Google/Apple).
+- Keine Zwei-Faktor-Anmeldung.
+- Nach einer Passwortänderung muss das neue Passwort in die `.env`, sonst schlägt der nächste Lauf fehl (es kommt eine Fehler-Mail).
+
+`EXCLUDE_FROM_ACCOUNTS=Böhm, Ralf` sorgt dafür, dass dieses Konto nicht in den Urlaubskonten erscheint.
 
 ### 2. Node.js prüfen (mindestens 18.17)
 
@@ -105,5 +111,5 @@ node src/run.js --from-dir DIR --date 2026-12-20   vorhandene Exporte aus DIR ve
 
 Bei einem Fehler geht eine Mail an `ADMIN_EMAIL`, und der Fehler steht im Journal (`journalctl -u timebutler-bericht.service`). Häufige Ursachen:
 
-- **Login fehlgeschlagen**: Passwort geändert, oder für das Export-Konto wurde 2FA aktiviert.
+- **Login fehlgeschlagen**: Passwort von `rbohm@vonnebrink.com` in Timebutler geändert, oder 2FA wurde aktiviert.
 - **Export lieferte kein CSV**: Timebutler hat das Downloadcenter geändert. Dann muss `src/timebutler.js` angepasst werden.

@@ -79,7 +79,7 @@ export class TimebutlerClient {
     const loggedIn = /ha=login&(amp;)?ac=2/.test(html) && !/name="passwort"/.test(html);
     if (!loggedIn) {
       const hint = /code|zwei-faktor|2fa|authenticator/i.test(html) && !/name="passwort"/.test(html)
-        ? ' Das Konto verlangt offenbar eine Zwei-Faktor-Bestätigung – für das Export-Konto bitte ohne 2FA einrichten.'
+        ? ' Das Konto verlangt offenbar eine Zwei-Faktor-Bestätigung – für das Konto in TIMEBUTLER_EMAIL bitte 2FA abschalten.'
         : ' E-Mail/Passwort prüfen.';
       throw new Error(`Timebutler-Login fehlgeschlagen (HTTP ${res.status}, ${url.pathname}).${hint}`);
     }
