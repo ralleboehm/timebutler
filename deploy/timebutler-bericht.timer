@@ -1,8 +1,9 @@
 [Unit]
-Description=Timebutler-Monatsbericht am 20. jeden Monats um 23:30 (deutsche Zeit)
+Description=Timebutler-Monatsbericht: stündlich prüfen, einmal pro Monat versenden
 
 [Timer]
-OnCalendar=*-*-20 23:30:00 Europe/Berlin
+OnBootSec=5min
+OnCalendar=hourly
 Persistent=true
 
 [Install]

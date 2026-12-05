@@ -12,10 +12,12 @@ const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const read = (f) => decodeExport(fs.readFileSync(path.join(dir, f)));
 const fixtures = () => ({
   absencesCsv: read('timebutler-abwesenheiten.csv'),
-  vacTodayCsv: read('timebutler-urlaubskonten-bis-stichtag.csv'),
-  vacAllCsv: read('timebutler-urlaubskonten-gesamtjahr.csv'),
+  urlaubBisCsv: read('timebutler-urlaub-bis-stichtag.csv'),
+  urlaubNachCsv: read('timebutler-urlaub-nach-stichtag.csv'),
+  vacAllCsv: read('timebutler-urlaubskonten.csv'),
   usersCsv: read('timebutler-mitarbeiterdaten.csv'),
 });
+const base = { stichtagDay: 20, reportTypes: ['Urlaub', 'Überstundenabbau'], excludeFromAccounts: ['Böhm, Ralf'] };
 
 test('CSV: Anführungszeichen, Semikolon, Umlaute aus ISO-8859-1', () => {
   assert.deepEqual(parseCsv('a;"b;c";"d ""e"""\r\nä;;x'), [['a', 'b;c', 'd "e"'], ['ä', '', 'x']]);
@@ -26,46 +28,62 @@ test('CSV: Anführungszeichen, Semikolon, Umlaute aus ISO-8859-1', () => {
   assert.equal(parseDeDate('-'), null);
 });
 
-test('Berichtszeitraum: 21. Vormonat bis 20., auch über den Jahreswechsel', () => {
-  const p = reportPeriod(new Date(2027, 0, 20, 23, 30), 20);
-  assert.equal(p.from.toDateString(), new Date(2026, 11, 21).toDateString());
-  assert.equal(p.stichtag.toDateString(), new Date(2027, 0, 20).toDateString());
+test('Berichtszeitraum: immer der letzte abgeschlossene Zeitraum', () => {
+  const d = (y, m, t) => new Date(y, m - 1, t, 10).toDateString();
+  let p = reportPeriod(new Date(2026, 11, 21, 9), 20);   // 21.12. -> Stichtag 20.12.
+  assert.equal(p.stichtag.toDateString(), d(2026, 12, 20));
+  assert.equal(p.from.toDateString(), d(2026, 11, 21));
+  p = reportPeriod(new Date(2026, 11, 20, 23), 20);      // am 20. selbst: noch der Vormonat
+  assert.equal(p.stichtag.toDateString(), d(2026, 11, 20));
+  p = reportPeriod(new Date(2027, 0, 5), 20);            // Anfang Januar -> Stichtag 20.12. Vorjahr
+  assert.equal(p.stichtag.toDateString(), d(2026, 12, 20));
+  p = reportPeriod(new Date(2027, 0, 21), 20);           // über den Jahreswechsel
+  assert.equal(p.from.toDateString(), d(2026, 12, 21));
 });
 
-test('Bericht: Zeitraum-Filter, verplante Tage, Ausschluss', () => {
-  const r = buildReport({ ...fixtures(), runDate: new Date(2026, 11, 20, 23, 30), stichtagDay: 20, reportTypes: ['Urlaub', 'Überstundenabbau'], excludeFromAccounts: ['Admin, Vonnebrink'] });
-  // Antrag vom 17.11. liegt vor dem Zeitraum, der vom 24.6. ebenfalls
-  assert.equal(r.antraege.length, 3);
-  assert.ok(r.antraege.every((a) => a.eingabe >= r.from));
-  const max = r.konten.find((k) => k.mitarbeiter === 'Muster, Max');
-  assert.deepEqual([max.vorhanden, max.verplant, max.frei], [12, 7, 5]);
-  assert.ok(!r.konten.some((k) => k.mitarbeiter.startsWith('Admin')));
+for (const runDay of [21, 28]) {
+  test(`Urlaubskonten zum Stichtag, Lauf am ${runDay}.12. liefert dasselbe Ergebnis`, () => {
+    const r = buildReport({ ...fixtures(), ...base, runDate: new Date(2026, 11, runDay, 10) });
+    const k = Object.fromEntries(r.konten.map((x) => [x.mitarbeiter, [x.gesamt, x.genommen, x.vorhanden, x.verplant, x.frei, x.beantragt]]));
+    assert.deepEqual(k['Muster, Max'], [32, 20, 12, 7, 5, 0]);
+    assert.deepEqual(k['Beispiel, Jörg'], [30, 25, 5, 0, 5, 0]);
+    // Antrag am 19.12. gestellt, erst am 21.12. genehmigt: zum Stichtag noch offen, nicht verplant
+    assert.deepEqual(k['Größe, Änne'], [28, 10.5, 17.5, 0, 17.5, 2]);
+    assert.ok(!k['Böhm, Ralf'], 'ausgeschlossenes Konto');
+    assert.deepEqual(r.warnings, []);
+  });
+}
+
+test('Anträge: nur im Zeitraum eingegeben oder genehmigt', () => {
+  const r = buildReport({ ...fixtures(), ...base, runDate: new Date(2026, 11, 21) });
+  assert.equal(r.antraege.length, 4);
+  assert.ok(r.antraege.every((a) => (a.eingabe >= r.from && a.eingabe <= r.toEnd) || (a.genehmigung >= r.from && a.genehmigung <= r.toEnd)));
   assert.equal(r.benutzer.length, 4); // Benutzerliste bleibt vollständig
-  assert.deepEqual(r.warnings, []);
 });
 
-test('Bericht: Warnung, wenn nicht am Stichtag gelaufen', () => {
-  const r = buildReport({ ...fixtures(), runDate: new Date(2026, 11, 22), stichtagDay: 20, reportTypes: ['Urlaub'] });
-  assert.ok(r.warnings.some((w) => w.includes('statt am Stichtag')));
+test('Gegenprobe: Abweichung zum Timebutler-Urlaubskonto wird gemeldet', () => {
+  const f = fixtures();
+  f.vacAllCsv = f.vacAllCsv.replace('32,0;27,0;5,0', '32,0;29,0;3,0');
+  const r = buildReport({ ...f, ...base, runDate: new Date(2026, 11, 21) });
+  assert.ok(r.warnings.some((w) => w.startsWith('Urlaubskonto Muster, Max')));
 });
 
 test('Krankmeldungen werden nie übernommen, auch wenn sie im Export stehen', () => {
   const f = fixtures();
   f.absencesCsv += '1.12.2026;1.12.2026;nein;-;Muster;Max;101;nein;;Krankheit;nein;Bearbeitet;1,0;0;1,0;1,0;1,0;ja;;1.12.2026, 8:00 Uhr;-\r\n';
-  const r = buildReport({ ...f, runDate: new Date(2026, 11, 20), stichtagDay: 20, reportTypes: ['Urlaub', 'Krankheit'] });
+  const r = buildReport({ ...f, ...base, reportTypes: ['Urlaub', 'Krankheit'], runDate: new Date(2026, 11, 21) });
   assert.ok(!r.antraege.some((a) => /krank/i.test(a.typ)));
 });
 
 test('PDF: gültige Struktur und Seitenumbruch bei vielen Zeilen', () => {
   const f = fixtures();
   for (let i = 0; i < 120; i++) f.absencesCsv += `${(i % 28) + 1}.12.2026;${(i % 28) + 1}.12.2026;nein;-;Test;Person ${i};${i};nein;;Urlaub;nein;Genehmigt;1,0;0;1,0;1,0;1,0;-;;1.12.2026, 8:00 Uhr;1.12.2026, 9:00 Uhr\r\n`;
-  const r = buildReport({ ...f, runDate: new Date(2026, 11, 20), stichtagDay: 20, reportTypes: ['Urlaub'] });
-  const pdf = renderReportPdf(r, { companyName: 'Mio Film', preparedBy: 'Test' }).toString('latin1');
+  const r = buildReport({ ...f, ...base, runDate: new Date(2026, 11, 21) });
+  const pdf = renderReportPdf(r, { companyName: 'Mio Film', preparedBy: 'Mio Film' }).toString('latin1');
   assert.ok(pdf.startsWith('%PDF-1.4'));
   assert.ok(pdf.trimEnd().endsWith('%%EOF'));
   const count = Number(/\/Count (\d+)/.exec(pdf)[1]);
   assert.ok(count >= 3, `erwartet mehrere Seiten, war ${count}`);
-  // xref-Offsets zeigen auf die Objekte
   const xref = Number(/startxref\n(\d+)/.exec(pdf)[1]);
   assert.equal(pdf.slice(xref, xref + 4), 'xref');
   const first = /\n0000000000 65535 f \n(\d{10})/.exec(pdf.slice(xref))[1];

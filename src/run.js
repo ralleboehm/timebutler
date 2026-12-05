@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Monatsbericht: Timebutler-Exporte laden -> archivieren -> PDF + CSV erzeugen -> per Mail versenden.
 //
-//   node src/run.js                 normaler Lauf (für cron am Stichtag)
+//   node src/run.js                 versendet den Bericht des letzten abgeschlossenen Zeitraums,
+//                                   falls noch nicht geschehen (darf beliebig oft laufen, z. B. stündlich)
 //   node src/run.js --no-mail       nur erzeugen und archivieren, nichts versenden
-//   node src/run.js --to a@b.de     Testversand an eine andere Adresse (ohne CC/BCC)
-//   node src/run.js --from-dir DIR  vorhandene Exporte aus DIR statt Timebutler verwenden (Test)
-//   node src/run.js --date 2026-12-20  Laufdatum vorgeben (nur zusammen mit --from-dir)
+//   node src/run.js --to a@b.de     Testversand an eine Adresse (ohne CC/BCC, zählt nicht als versendet)
+//   node src/run.js --force         erneut versenden, auch wenn schon versendet
+//   node src/run.js --from-dir DIR --date 2026-12-21   vorhandene Exporte aus DIR verwenden (Test)
 process.env.TZ = process.env.TZ || 'Europe/Berlin';
 
 import fs from 'node:fs';
@@ -14,22 +15,25 @@ import crypto from 'node:crypto';
 import { loadConfig } from './config.js';
 import { TimebutlerClient } from './timebutler.js';
 import { decodeExport, toCsv } from './csv.js';
-import { buildReport, reportCsvTables, reportPeriod, fmtDate } from './report.js';
+import { buildReport, reportCsvTables, reportPeriod, fmtDate, fmtDateTime } from './report.js';
 import { renderReportPdf } from './report-pdf.js';
 import { sendMail } from './mail.js';
 
 const RAW_FILES = {
   absences: 'timebutler-abwesenheiten.csv',
-  vacToday: 'timebutler-urlaubskonten-bis-stichtag.csv',
-  vacAll: 'timebutler-urlaubskonten-gesamtjahr.csv',
+  urlaubBis: 'timebutler-urlaub-bis-stichtag.csv',
+  urlaubNach: 'timebutler-urlaub-nach-stichtag.csv',
+  vacAll: 'timebutler-urlaubskonten.csv',
   users: 'timebutler-mitarbeiterdaten.csv',
 };
+const SENT_MARKER = 'VERSENDET.txt';
 
 function parseArgs(argv) {
   const args = { mail: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--no-mail') args.mail = false;
+    else if (a === '--force') args.force = true;
     else if (a === '--from-dir') args.fromDir = argv[++i];
     else if (a === '--date') args.date = argv[++i];
     else if (a === '--to') args.to = argv[++i];
@@ -42,8 +46,9 @@ function parseArgs(argv) {
 const pad = (v) => String(v).padStart(2, '0');
 const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const log = (msg) => console.log(`[${fmtDateTime(new Date())}] ${msg}`);
 
-async function loadExports(cfg, args, runDate) {
+async function loadExports(cfg, args, stichtag) {
   if (args.fromDir) {
     const raw = {};
     for (const [k, f] of Object.entries(RAW_FILES)) raw[k] = { buffer: fs.readFileSync(path.join(args.fromDir, f)), contentType: 'text/csv;charset=ISO-8859-1' };
@@ -52,34 +57,38 @@ async function loadExports(cfg, args, runDate) {
   const tb = new TimebutlerClient(cfg.timebutler);
   await tb.login();
   try {
-    const y = runDate.getFullYear();
-    // Vorjahr bis Folgejahr, damit Anträge für später im Jahr und über den Jahreswechsel enthalten sind
-    const absences = await tb.exportAbsences({ from: new Date(y - 1, 0, 1), to: new Date(y + 1, 11, 31), types: cfg.reportTypes });
-    const vacToday = await tb.exportVacationAccounts({ year: y, filterMaxDate: '-2' });
-    const vacAll = await tb.exportVacationAccounts({ year: y, filterMaxDate: '0' });
-    const users = await tb.exportUsers();
-    return { absences, vacToday, vacAll, users };
+    const y = stichtag.getFullYear();
+    const dayAfter = new Date(y, stichtag.getMonth(), stichtag.getDate() + 1);
+    return {
+      // Vorjahr bis Folgejahr, damit Anträge für später im Jahr und über den Jahreswechsel enthalten sind
+      absences: await tb.exportAbsences({ from: new Date(y - 1, 0, 1), to: new Date(y + 1, 11, 31), types: cfg.reportTypes }),
+      // Urlaub anteilig bis zum Stichtag und danach (Timebutler rechnet Arbeitstage und Feiertage)
+      urlaubBis: await tb.exportAbsences({ from: new Date(y, 0, 1), to: stichtag, types: ['Urlaub'] }),
+      urlaubNach: dayAfter.getFullYear() === y
+        ? await tb.exportAbsences({ from: dayAfter, to: new Date(y, 11, 31), types: ['Urlaub'] })
+        : { buffer: Buffer.from('Von;Bis\r\n'), contentType: 'text/csv' },
+      vacAll: await tb.exportVacationAccounts({ year: y, filterMaxDate: '0' }),
+      users: await tb.exportUsers(),
+    };
   } finally {
     await tb.logout();
   }
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help) {
-    console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 9).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
-    return;
-  }
-  if (args.date && !args.fromDir) throw new Error('--date ist nur zusammen mit --from-dir erlaubt (Timebutler rechnet immer mit dem heutigen Tag).');
-  const cfg = loadConfig();
+async function main(cfg, args) {
+  if (args.date && !args.fromDir) throw new Error('--date ist nur zusammen mit --from-dir erlaubt.');
   const runDate = args.date ? new Date(`${args.date}T12:00:00`) : new Date();
   const { stichtag } = reportPeriod(runDate, cfg.stichtagDay);
   const label = `${stichtag.getFullYear()}-${pad(stichtag.getMonth() + 1)}`;
   const archive = path.join(cfg.archiveDir, label);
-  fs.mkdirSync(archive, { recursive: true, mode: 0o750 });
+  const marker = path.join(archive, SENT_MARKER);
 
-  console.log(`[${new Date().toISOString()}] Monatsbericht ${label}, Stichtag ${fmtDate(stichtag)}`);
-  const raw = await loadExports(cfg, args, runDate);
+  const realSend = args.mail && !args.to;
+  if (realSend && !args.force && fs.existsSync(marker)) return; // schon erledigt, still beenden
+
+  fs.mkdirSync(archive, { recursive: true, mode: 0o750 });
+  log(`Monatsbericht ${label}, Stichtag ${fmtDate(stichtag)}`);
+  const raw = await loadExports(cfg, args, stichtag);
 
   // Rohdaten unverändert archivieren (Nachweis für Audits); enthalten keine Krankmeldungen
   const sums = [];
@@ -88,23 +97,20 @@ async function main() {
     sums.push(`${sha256(raw[k].buffer)}  ${f}`);
   }
 
+  const dec = (k) => decodeExport(raw[k].buffer, raw[k].contentType);
   const report = buildReport({
-    absencesCsv: decodeExport(raw.absences.buffer, raw.absences.contentType),
-    vacTodayCsv: decodeExport(raw.vacToday.buffer, raw.vacToday.contentType),
-    vacAllCsv: decodeExport(raw.vacAll.buffer, raw.vacAll.contentType),
-    usersCsv: decodeExport(raw.users.buffer, raw.users.contentType),
-    runDate,
-    stichtagDay: cfg.stichtagDay,
-    reportTypes: cfg.reportTypes,
-    excludeFromAccounts: cfg.excludeFromAccounts,
+    absencesCsv: dec('absences'), urlaubBisCsv: dec('urlaubBis'), urlaubNachCsv: dec('urlaubNach'),
+    vacAllCsv: dec('vacAll'), usersCsv: dec('users'),
+    runDate, stichtagDay: cfg.stichtagDay, reportTypes: cfg.reportTypes, excludeFromAccounts: cfg.excludeFromAccounts,
   });
 
   const slug = cfg.companyName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const files = [];
-  const pdfName = `${slug}-Urlaubsbericht-${isoDay(stichtag)}.pdf`;
-  files.push({ filename: pdfName, contentType: 'application/pdf', content: renderReportPdf(report, { companyName: cfg.companyName, preparedBy: cfg.companyName }) });
-  const tables = reportCsvTables(report);
-  for (const [k, t] of Object.entries(tables)) {
+  const files = [{
+    filename: `${slug}-Urlaubsbericht-${isoDay(stichtag)}.pdf`,
+    contentType: 'application/pdf',
+    content: renderReportPdf(report, { companyName: cfg.companyName, preparedBy: cfg.companyName }),
+  }];
+  for (const [k, t] of Object.entries(reportCsvTables(report))) {
     files.push({ filename: `${slug}-${k}-${isoDay(stichtag)}.csv`, contentType: 'text/csv', content: toCsv(t.header, t.rows) });
   }
   for (const f of files) {
@@ -112,10 +118,10 @@ async function main() {
     sums.push(`${sha256(f.content)}  ${f.filename}`);
   }
   fs.writeFileSync(path.join(archive, 'sha256sums.txt'), sums.join('\n') + '\n', { mode: 0o640 });
-  console.log(`Archiv: ${archive} (${report.antraege.length} Anträge, ${report.konten.length} Urlaubskonten, ${report.benutzer.length} Benutzer)`);
-  for (const w of report.warnings) console.warn(`Hinweis: ${w}`);
+  log(`Archiv: ${archive} (${report.antraege.length} Anträge, ${report.konten.length} Urlaubskonten, ${report.benutzer.length} Benutzer)`);
+  for (const w of report.warnings) log(`Hinweis: ${w}`);
 
-  if (!args.mail) { console.log('--no-mail: kein Versand.'); return; }
+  if (!args.mail) { log('--no-mail: kein Versand.'); return; }
   const to = args.to ? [args.to] : cfg.mail.to;
   const text = [
     'Guten Tag,',
@@ -141,22 +147,35 @@ async function main() {
     text,
     attachments: files,
   });
-  console.log(`Versendet an: ${to.join(', ')}`);
+  log(`Versendet an: ${[...to, ...(args.to ? [] : cfg.mail.cc)].join(', ')}`);
+  if (realSend) fs.writeFileSync(marker, `Versendet am ${fmtDateTime(new Date())} an ${[...to, ...cfg.mail.cc, ...cfg.mail.bcc].join(', ')}\n`, { mode: 0o640 });
 }
 
-main().catch(async (err) => {
-  console.error(`FEHLER: ${err.message}`);
+let cfg;
+try {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 10).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    process.exit(0);
+  }
+  cfg = loadConfig();
+  await main(cfg, args);
+} catch (err) {
+  log(`FEHLER: ${err.message}`);
+  // Fehler-Mail höchstens einmal pro Tag, damit stündliche Läufe nicht das Postfach füllen
   try {
-    const cfg = loadConfig();
-    if (cfg.mail.admin.length && cfg.smtp.host) {
+    const flag = cfg && path.join(cfg.archiveDir, `.fehler-gemeldet-${isoDay(new Date())}`);
+    if (cfg && cfg.mail.admin.length && cfg.smtp.host && !fs.existsSync(flag)) {
       await sendMail(cfg.smtp, {
         from: cfg.mail.from, to: cfg.mail.admin,
         subject: `FEHLER: ${cfg.companyName} Urlaubsbericht`,
-        text: `Der automatische Urlaubsbericht ist fehlgeschlagen:\n\n${err.stack || err.message}\n\nServer: ${process.env.HOSTNAME || ''}\nZeit: ${new Date().toISOString()}`,
+        text: `Der automatische Urlaubsbericht ist fehlgeschlagen. Er wird stündlich erneut versucht; diese Meldung kommt höchstens einmal am Tag.\n\n${err.stack || err.message}\n\nZeit: ${new Date().toISOString()}`,
       });
+      fs.mkdirSync(cfg.archiveDir, { recursive: true });
+      fs.writeFileSync(flag, '');
     }
   } catch (e) {
-    console.error(`Fehler-Mail konnte nicht gesendet werden: ${e.message}`);
+    log(`Fehler-Mail konnte nicht gesendet werden: ${e.message}`);
   }
-  process.exit(1);
-});
+  process.exitCode = 1;
+}

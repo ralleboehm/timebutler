@@ -1,0 +1,6 @@
+Von;Bis;Halber Tag;Vormittag;Nachname;Vorname;Personalnummer;Nutzerkonto gesperrt;Abteilung;Typ;Sonderurlaub;Status;Arbeitstage;Stunden;Kalendertage;Anteilige Arbeitstage 1. Januar bis 20. Dezember 2026;Anteilige Kalendertage 1. Januar bis 20. Dezember 2026;Attest eingereicht (nur bei Krankheit relevant);Bemerkungen;Eingabedatum;Datum der Genehmigung
+2.1.2026;5.1.2026;nein;-;Muster;Max;101;nein;;Urlaub;nein;Genehmigt;2,0;0;4,0;2,0;4,0;-;;24.6.2026, 11:54 Uhr;24.6.2026, 11:54 Uhr
+1.7.2026;24.7.2026;nein;-;Muster;Max;101;nein;;Urlaub;nein;Genehmigt;18,0;0;24,0;18,0;24,0;-;Sommer;1.6.2026, 8:00 Uhr;1.6.2026, 9:00 Uhr
+1.6.2026;3.7.2026;nein;-;Beispiel;Jörg;102;nein;Schnitt;Urlaub;nein;Genehmigt;25,0;0;33,0;25,0;33,0;-;;2.5.2026, 8:00 Uhr;2.5.2026, 9:00 Uhr
+18.11.2026;18.11.2026;ja;ja;Größe;Änne;103;nein;Produktion;Urlaub;nein;Genehmigt;0,5;0;1,0;0,5;1,0;-;;17.11.2026, 7:00 Uhr;17.11.2026, 7:05 Uhr
+2.3.2026;13.3.2026;nein;-;Größe;Änne;103;nein;Produktion;Urlaub;nein;Genehmigt;10,0;0;12,0;10,0;12,0;-;;1.2.2026, 7:00 Uhr;1.2.2026, 7:05 Uhr

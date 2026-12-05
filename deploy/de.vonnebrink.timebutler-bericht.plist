@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Vorlage: deploy/install-mac.sh ersetzt __USER__, __DIR__ und __NODE__ und installiert sie
+     als LaunchDaemon (läuft auch, wenn niemand am Mac angemeldet ist). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>de.vonnebrink.timebutler-bericht</string>
+	<key>UserName</key>
+	<string>__USER__</string>
+	<key>WorkingDirectory</key>
+	<string>__DIR__</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__NODE__</string>
+		<string>__DIR__/src/run.js</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>TZ</key>
+		<string>Europe/Berlin</string>
+	</dict>
+	<!-- Stündlich und nach jedem Start prüfen; versendet wird nur einmal pro Monat -->
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>3600</integer>
+	<key>StandardOutPath</key>
+	<string>__DIR__/archive/run.log</string>
+	<key>StandardErrorPath</key>
+	<string>__DIR__/archive/run.log</string>
+</dict>
+</plist>

@@ -95,7 +95,7 @@ export function renderReportPdf(r, { companyName, preparedBy }) {
 
   // ---------- Teil 2 ----------
   heading('2. Urlaubskonten zum Stichtag (in Tagen)');
-  paragraph('„Noch vorhanden“ ist der tatsächliche Resturlaub zum Stichtag. „davon bereits verplant“ sind genehmigte Urlaubstage nach dem Stichtag; sie sind noch nicht genommen, aber schon fest eingeplant. „Noch frei verplanbar“ = noch vorhanden − verplant.', { size: 8, gray: 0.35 });
+  paragraph(`Stand am Stichtag ${fmtDate(r.stichtag)}, 23:59 Uhr. „Noch vorhanden“ ist der tatsächliche Resturlaub. „davon verplant“ sind Urlaubstage nach dem Stichtag, die bis zum Stichtag genehmigt waren; sie sind noch nicht genommen, aber fest eingeplant. „Noch frei“ = noch vorhanden − verplant. „Offene Anträge“ waren am Stichtag gestellt, aber noch nicht genehmigt.`, { size: 8, gray: 0.35 });
   y -= 2;
   table(
     [
