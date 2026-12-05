@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeExport, parseCsv, parseDeDate, parseNumber } from '../src/csv.js';
-import { buildReport, reportPeriod } from '../src/report.js';
+import { buildReport, reportPeriod, previewPeriod } from '../src/report.js';
 import { renderReportPdf } from '../src/report-pdf.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -39,6 +39,20 @@ test('Berichtszeitraum: immer der letzte abgeschlossene Zeitraum', () => {
   assert.equal(p.stichtag.toDateString(), d(2026, 12, 20));
   p = reportPeriod(new Date(2027, 0, 21), 20);           // über den Jahreswechsel
   assert.equal(p.from.toDateString(), d(2026, 12, 21));
+});
+
+test('Vorschau: laufender Zeitraum bis heute', () => {
+  const d = (y, m, t) => new Date(y, m - 1, t).toDateString();
+  let p = previewPeriod(new Date(2026, 11, 5, 14), 20);
+  assert.equal(p.from.toDateString(), d(2026, 11, 21));
+  assert.equal(p.stichtag.toDateString(), d(2026, 12, 5));
+  p = previewPeriod(new Date(2026, 11, 20, 14), 20);     // am Stichtag selbst
+  assert.equal(p.from.toDateString(), d(2026, 11, 21));
+  p = previewPeriod(new Date(2026, 11, 21, 9), 20);      // erster Tag des neuen Zeitraums
+  assert.equal(p.from.toDateString(), d(2026, 12, 21));
+  const r = buildReport({ ...fixtures(), ...base, runDate: new Date(2026, 11, 5), period: previewPeriod(new Date(2026, 11, 5), 20) });
+  assert.equal(r.preview, true);
+  assert.ok(r.antraege.every((a) => a.eingabe <= r.toEnd || a.genehmigung <= r.toEnd));
 });
 
 for (const runDay of [21, 28]) {

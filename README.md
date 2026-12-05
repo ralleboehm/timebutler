@@ -70,8 +70,7 @@ nano .env
 ```bash
 cd ~/timebutler
 npm test                                  # Selbsttest mit Beispieldaten, ohne Timebutler und ohne Mail
-node src/run.js --no-mail                 # echte Daten holen, PDF in archive/ ansehen, nichts versenden
-open archive/                             # Ordner im Finder öffnen
+node src/run.js --vorschau                # aktueller Stand bis heute, PDF öffnet sich, nichts wird versendet
 node src/run.js --to rbohm@vonnebrink.com # Testversand nur an dich (zählt nicht als versendet)
 ```
 
@@ -115,11 +114,16 @@ Ein Neustart des Dienstes ist nicht nötig, der nächste stündliche Lauf nutzt 
 
 ```
 node src/run.js                    Bericht des letzten Zeitraums versenden, falls noch nicht geschehen
-node src/run.js --no-mail          nur erzeugen und archivieren
+node src/run.js --vorschau         Vorschau: laufender Zeitraum mit heute als Stichtag, wird nie versendet
+node src/run.js --no-mail          Bericht des letzten abgeschlossenen Zeitraums erzeugen, nicht versenden
 node src/run.js --to a@b.de        Testversand an eine Adresse (ohne CC/BCC)
 node src/run.js --force            erneut versenden, auch wenn schon versendet
 node src/run.js --from-dir DIR --date 2026-12-21   vorhandene Exporte aus DIR verwenden (Test)
 ```
+
+## Vorschau
+
+Mit `node src/run.js --vorschau` lässt sich jederzeit nachsehen, wie der Bericht gerade aussehen würde: Zeitraum vom letzten 21. bis heute, Urlaubskonten zum heutigen Tag. Die Vorschau holt frische Daten aus Timebutler, öffnet das PDF direkt (am Mac) und legt alles unter `archive/vorschau/JJJJ-MM-TT/` ab, getrennt vom Audit-Archiv. Sie wird nie versendet und hat keinen Einfluss auf den automatischen Versand. Alte Vorschauen können jederzeit gelöscht werden.
 
 ## Wenn etwas schiefgeht
 

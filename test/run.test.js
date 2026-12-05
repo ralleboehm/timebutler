@@ -32,5 +32,13 @@ test('versendet einmal pro Zeitraum, weitere Läufe beenden sich still', async (
     assert.equal(second.stdout, '');
     assert.equal(received.commands.filter((c) => c === 'DATA').length, mails, 'kein zweiter Versand');
     assert.match(received.data, /Mio-Film-Urlaubsbericht-2026-12-20\.pdf/);
+
+    // Vorschau: eigener Ordner, kein Versand, kein Versand-Vermerk
+    const before = received.commands.filter((c) => c === 'DATA').length;
+    const prev = await run(process.execPath, ['src/run.js', '--vorschau', '--from-dir', 'test/fixtures', '--date', '2026-12-05'], { cwd: root, env });
+    assert.match(prev.stdout, /VORSCHAU, Stand 05\.12\.2026/);
+    assert.ok(fs.existsSync(path.join(archive, 'vorschau', '2026-12-05', 'VORSCHAU-Mio-Film-Urlaubsbericht-2026-12-05.pdf')));
+    assert.ok(!fs.existsSync(path.join(archive, 'vorschau', '2026-12-05', 'VERSENDET.txt')));
+    assert.equal(received.commands.filter((c) => c === 'DATA').length, before, 'Vorschau versendet nichts');
   } finally { server.close(); }
 });

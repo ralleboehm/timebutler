@@ -5,7 +5,9 @@ import { fmtDate, fmtDateTime, fmtNum } from './report.js';
 const M = 36; // Rand in pt
 
 export function renderReportPdf(r, { companyName, preparedBy }) {
-  const title = `${companyName} – Urlaubsbericht zum Stichtag ${fmtDate(r.stichtag)}`;
+  const title = r.preview
+    ? `${companyName} – Urlaubsbericht VORSCHAU, Stand ${fmtDate(r.stichtag)}`
+    : `${companyName} – Urlaubsbericht zum Stichtag ${fmtDate(r.stichtag)}`;
   const doc = new PdfDocument({ title, author: preparedBy });
   const W = doc.width - 2 * M;
   const bottom = M + 24;
@@ -71,6 +73,7 @@ export function renderReportPdf(r, { companyName, preparedBy }) {
 
   // ---------- Seite 1: Kopf ----------
   newPage();
+  if (r.preview) paragraph('VORSCHAU – nicht versendet. Der Zeitraum ist noch nicht abgeschlossen; als Stichtag gilt der heutige Tag.', { size: 9, bold: true });
   paragraph(`Berichtszeitraum: ${fmtDate(r.from)} bis ${fmtDate(r.stichtag)}   ·   Stichtag: ${fmtDate(r.stichtag)}   ·   Erstellt: ${fmtDateTime(new Date())}`, { size: 9 });
   paragraph(`Quelle: Timebutler (Exporte aus dem Downloadcenter). Berücksichtigte Abwesenheitsarten: ${r.reportTypes.join(', ')}. Krankmeldungen sind nicht enthalten.`, { size: 8, gray: 0.35 });
   if (r.warnings.length) {

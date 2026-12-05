@@ -4,6 +4,7 @@
 //   node src/run.js                 versendet den Bericht des letzten abgeschlossenen Zeitraums,
 //                                   falls noch nicht geschehen (darf beliebig oft laufen, z. B. stündlich)
 //   node src/run.js --no-mail       nur erzeugen und archivieren, nichts versenden
+//   node src/run.js --vorschau      aktueller Stand bis heute ansehen (laufender Zeitraum), nie versendet
 //   node src/run.js --to a@b.de     Testversand an eine Adresse (ohne CC/BCC, zählt nicht als versendet)
 //   node src/run.js --force         erneut versenden, auch wenn schon versendet
 //   node src/run.js --from-dir DIR --date 2026-12-21   vorhandene Exporte aus DIR verwenden (Test)
@@ -12,10 +13,11 @@ process.env.TZ = process.env.TZ || 'Europe/Berlin';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { loadConfig } from './config.js';
 import { TimebutlerClient } from './timebutler.js';
 import { decodeExport, toCsv } from './csv.js';
-import { buildReport, reportCsvTables, reportPeriod, fmtDate, fmtDateTime } from './report.js';
+import { buildReport, reportCsvTables, reportPeriod, previewPeriod, fmtDate, fmtDateTime } from './report.js';
 import { renderReportPdf } from './report-pdf.js';
 import { sendMail } from './mail.js';
 
@@ -33,6 +35,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--no-mail') args.mail = false;
+    else if (a === '--vorschau' || a === '--preview') { args.preview = true; args.mail = false; }
     else if (a === '--force') args.force = true;
     else if (a === '--from-dir') args.fromDir = argv[++i];
     else if (a === '--date') args.date = argv[++i];
@@ -78,16 +81,19 @@ async function loadExports(cfg, args, stichtag) {
 async function main(cfg, args) {
   if (args.date && !args.fromDir) throw new Error('--date ist nur zusammen mit --from-dir erlaubt.');
   const runDate = args.date ? new Date(`${args.date}T12:00:00`) : new Date();
-  const { stichtag } = reportPeriod(runDate, cfg.stichtagDay);
+  if (args.preview && (args.to || args.force)) throw new Error('--vorschau versendet nie; --to/--force sind damit nicht möglich.');
+  const period = args.preview ? previewPeriod(runDate, cfg.stichtagDay) : reportPeriod(runDate, cfg.stichtagDay);
+  const { stichtag } = period;
   const label = `${stichtag.getFullYear()}-${pad(stichtag.getMonth() + 1)}`;
-  const archive = path.join(cfg.archiveDir, label);
+  // Vorschauen landen getrennt vom Audit-Archiv
+  const archive = args.preview ? path.join(cfg.archiveDir, 'vorschau', isoDay(stichtag)) : path.join(cfg.archiveDir, label);
   const marker = path.join(archive, SENT_MARKER);
 
   const realSend = args.mail && !args.to;
   if (realSend && !args.force && fs.existsSync(marker)) return; // schon erledigt, still beenden
 
   fs.mkdirSync(archive, { recursive: true, mode: 0o750 });
-  log(`Monatsbericht ${label}, Stichtag ${fmtDate(stichtag)}`);
+  log(args.preview ? `VORSCHAU, Stand ${fmtDate(stichtag)} (wird nicht versendet)` : `Monatsbericht ${label}, Stichtag ${fmtDate(stichtag)}`);
   const raw = await loadExports(cfg, args, stichtag);
 
   // Rohdaten unverändert archivieren (Nachweis für Audits); enthalten keine Krankmeldungen
@@ -101,10 +107,10 @@ async function main(cfg, args) {
   const report = buildReport({
     absencesCsv: dec('absences'), urlaubBisCsv: dec('urlaubBis'), urlaubNachCsv: dec('urlaubNach'),
     vacAllCsv: dec('vacAll'), usersCsv: dec('users'),
-    runDate, stichtagDay: cfg.stichtagDay, reportTypes: cfg.reportTypes, excludeFromAccounts: cfg.excludeFromAccounts,
+    runDate, stichtagDay: cfg.stichtagDay, reportTypes: cfg.reportTypes, excludeFromAccounts: cfg.excludeFromAccounts, period,
   });
 
-  const slug = cfg.companyName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const slug = (args.preview ? 'VORSCHAU-' : '') + cfg.companyName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const files = [{
     filename: `${slug}-Urlaubsbericht-${isoDay(stichtag)}.pdf`,
     contentType: 'application/pdf',
@@ -121,7 +127,12 @@ async function main(cfg, args) {
   log(`Archiv: ${archive} (${report.antraege.length} Anträge, ${report.konten.length} Urlaubskonten, ${report.benutzer.length} Benutzer)`);
   for (const w of report.warnings) log(`Hinweis: ${w}`);
 
-  if (!args.mail) { log('--no-mail: kein Versand.'); return; }
+  if (!args.mail) {
+    log(`Kein Versand. PDF: ${path.join(archive, files[0].filename)}`);
+    // Am Mac im Terminal: PDF gleich öffnen
+    if (process.platform === 'darwin' && process.stdout.isTTY) spawn('open', [path.join(archive, files[0].filename)], { stdio: 'ignore', detached: true }).unref();
+    return;
+  }
   const to = args.to ? [args.to] : cfg.mail.to;
   const text = [
     'Guten Tag,',

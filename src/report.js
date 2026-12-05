@@ -26,6 +26,18 @@ export function reportPeriod(runDate, stichtagDay) {
   return { stichtag, from, toEnd };
 }
 
+/**
+ * Vorschau: laufender, noch nicht abgeschlossener Zeitraum mit "heute" als Stichtag.
+ * Beispiel Stichtag 20., heute 5.12.: 21.11. bis 05.12.
+ */
+export function previewPeriod(runDate, stichtagDay) {
+  const stichtag = new Date(runDate.getFullYear(), runDate.getMonth(), runDate.getDate());
+  const last = reportPeriod(runDate, stichtagDay).stichtag;
+  const from = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+  const toEnd = new Date(stichtag.getFullYear(), stichtag.getMonth(), stichtag.getDate(), 23, 59, 59, 999);
+  return { stichtag, from, toEnd, preview: true };
+}
+
 const nameOf = (r) => [r.Name || r.Nachname, r.Vorname].filter(Boolean).join(', ');
 const keyOf = (r) => `${(r.Name || r.Nachname || '').toLowerCase()}|${(r.Vorname || '').toLowerCase()}|${r.Personalnummer || ''}`;
 const isKrank = (typ) => /krank/i.test(typ || '');
@@ -59,9 +71,9 @@ function mapAbsence(r) {
 
 export function buildReport({
   absencesCsv, urlaubBisCsv, urlaubNachCsv, vacAllCsv, usersCsv,
-  runDate, stichtagDay, reportTypes, excludeFromAccounts = [],
+  runDate, stichtagDay, reportTypes, excludeFromAccounts = [], period,
 }) {
-  const { stichtag, from, toEnd } = reportPeriod(runDate, stichtagDay);
+  const { stichtag, from, toEnd, preview = false } = period || reportPeriod(runDate, stichtagDay);
   const warnings = [];
 
   // --- Teil 1: Anträge, die im Zeitraum eingegeben oder genehmigt wurden ---
@@ -126,7 +138,7 @@ export function buildReport({
     austritt: u.Austrittsdatum || '',
   })).sort((a, b) => a.mitarbeiter.localeCompare(b.mitarbeiter, 'de'));
 
-  return { runDate, stichtag, from, toEnd, antraege, konten, benutzer, warnings, reportTypes };
+  return { runDate, stichtag, from, toEnd, preview, antraege, konten, benutzer, warnings, reportTypes };
 }
 
 /** Zeilen für die CSV-Anlagen. */
