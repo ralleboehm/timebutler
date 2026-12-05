@@ -1,0 +1,9 @@
+[Unit]
+Description=Timebutler-Monatsbericht am 20. jeden Monats um 23:30 (deutsche Zeit)
+
+[Timer]
+OnCalendar=*-*-20 23:30:00 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

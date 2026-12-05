@@ -1,0 +1,5 @@
+Name;Vorname;Personalnummer;Kostenstelle;Nutzerkonto gesperrt;Eintrittsdatum;Austrittsdatum;Abteilung;Urlaubsanspruch;Resturlaub;Sonderurlaub;Verfallener Urlaub;Ausbezahlter Urlaub;Gesamtguthaben;Genehmigter Urlaub;Verbleibender Urlaub;Geplanter Urlaub (In Bearbeitung / Beantragt)
+Muster;Max;101;;nein;1.1.2020;;;30,0;2,0;0,0;0,0;0,0;32,0;27,0;5,0;0,0
+Beispiel;Jörg;102;;nein;1.3.2022;;Schnitt;30,0;0,0;0,0;0,0;0,0;30,0;25,0;5,0;0,0
+Größe;Änne;103;;nein;1.6.2024;;Produktion;28,0;0,0;0,0;0,0;0,0;28,0;10,5;17,5;0,0
+Admin;Vonnebrink;;;nein;;;;0,0;0,0;0,0;0,0;0,0;0,0;0,0;0,0;0,0

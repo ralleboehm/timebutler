@@ -1,0 +1,14 @@
+{
+  "name": "timebutler-monatsbericht",
+  "version": "1.0.0",
+  "description": "Monatlicher Urlaubsbericht aus Timebutler (Stichtag 20.) als PDF + CSV per Mail – ohne externe Pakete",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node src/run.js",
+    "test": "node --test test/*.test.js"
+  }
+}

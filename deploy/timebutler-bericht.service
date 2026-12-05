@@ -1,0 +1,17 @@
+[Unit]
+Description=Timebutler-Monatsbericht (Urlaub) erstellen und versenden
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=timebutler
+WorkingDirectory=/opt/timebutler
+ExecStart=/usr/bin/node /opt/timebutler/src/run.js
+Environment=TZ=Europe/Berlin
+# Härtung: darf nur ins Archiv schreiben
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/timebutler/archive
